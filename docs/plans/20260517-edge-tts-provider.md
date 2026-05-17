@@ -401,10 +401,10 @@ Tests assert on substring (`"mp3 only"`, `"not found"`) rather than `errors.Is` 
 - Modify: `CLAUDE.md` (if a new pattern was discovered worth recording)
 - Move: this plan → `docs/plans/completed/`
 
-- [ ] update `README.md` provider list/feature matrix to include `edge` (free, no API key, MP3-only)
-- [ ] update `CLAUDE.md` only if implementation revealed a pattern worth recording (e.g., new transcode shape) — otherwise leave alone
-- [ ] delete the throwaway POC: `rm -rf scripts/edge-poc/` (the working reference is preserved in git history via the Task 0 commit)
-- [ ] move this plan: `mkdir -p docs/plans/completed && mv docs/plans/20260517-edge-tts-provider.md docs/plans/completed/`
+- [x] update `README.md` provider list/feature matrix to include `edge` (free, no API key, MP3-only)
+- [x] update `CLAUDE.md` only if implementation revealed a pattern worth recording (e.g., new transcode shape) — otherwise leave alone
+- [x] delete the throwaway POC: `rm -rf scripts/edge-poc/` (the working reference is preserved in git history via the Task 0 commit)
+- [x] move this plan: `mkdir -p docs/plans/completed && mv docs/plans/20260517-edge-tts-provider.md docs/plans/completed/`
 
 ## Post-Completion
 
