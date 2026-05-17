@@ -353,12 +353,12 @@ Tests assert on substring (`"mp3 only"`, `"not found"`) rather than `errors.Is` 
 **Files:**
 - Create: `internal/provider/edge/live_test.go`
 
-- [ ] create `live_test.go` with `//go:build live` build tag at top of file
-- [ ] add `TestLive_Synthesize` test that constructs a real provider, calls `ListVoices` (asserts >100 voices returned), then calls `Synthesize` with `"Hello world from Edge TTS"` and `en-US-AriaNeural`, asserts MP3 bytes returned (non-zero length, optional sanity check on MP3 magic bytes `0xFF 0xFB` or `ID3`)
-- [ ] add `TestLive_ListVoices` that asserts the voices include `en-US-AriaNeural`
-- [ ] verify normal `make test` does NOT run these tests (no build tag set)
-- [ ] verify `go test -tags=live ./internal/provider/edge/` DOES run them (manual smoke; document in docs/edge.md)
-- [ ] run `make fmt && make lint && make test` — must pass before Task 7
+- [x] create `live_test.go` with `//go:build live` build tag at top of file
+- [x] add `TestLive_Synthesize` test that constructs a real provider, calls `ListVoices` (asserts >100 voices returned), then calls `Synthesize` with `"Hello world from Edge TTS"` and `en-US-AriaNeural`, asserts MP3 bytes returned (non-zero length, optional sanity check on MP3 magic bytes `0xFF 0xFB` or `ID3`)
+- [x] add `TestLive_ListVoices` that asserts the voices include `en-US-AriaNeural`
+- [x] verify normal `make test` does NOT run these tests (no build tag set)
+- [x] verify `go test -tags=live ./internal/provider/edge/` DOES run them (manual smoke; document in docs/edge.md)
+- [x] run `make fmt && make lint && make test` — must pass before Task 7
 
 ### Task 7: Update example config.yaml
 
