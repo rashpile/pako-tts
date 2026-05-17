@@ -39,6 +39,8 @@ type ProviderConfig struct {
 	VoicesEndpoint string        `mapstructure:"voices_endpoint"`  // For selfhosted
 	HealthEndpoint string        `mapstructure:"health_endpoint"`  // For selfhosted
 	DefaultStyle   string        `mapstructure:"default_style"`    // For gemini
+	DefaultVoice   string        `mapstructure:"default_voice"`    // For edge (e.g. "en-US-AriaNeural")
+	VoicesCacheTTL time.Duration `mapstructure:"voices_cache_ttl"` // For edge; 0 = forever
 }
 
 // ServerConfig holds HTTP server configuration.
@@ -111,19 +113,19 @@ func Load() (*Config, error) {
 
 	// Also support legacy flat env vars for backwards compatibility
 	legacyEnvMappings := map[string]string{
-		"HTTP_PORT":           "server.port",
-		"HTTP_READ_TIMEOUT":   "server.read_timeout",
-		"HTTP_WRITE_TIMEOUT":  "server.write_timeout",
-		"ELEVENLABS_API_KEY":  "tts.elevenlabs_api_key",
-		"DEFAULT_VOICE_ID":    "tts.default_voice_id",
+		"HTTP_PORT":            "server.port",
+		"HTTP_READ_TIMEOUT":    "server.read_timeout",
+		"HTTP_WRITE_TIMEOUT":   "server.write_timeout",
+		"ELEVENLABS_API_KEY":   "tts.elevenlabs_api_key",
+		"DEFAULT_VOICE_ID":     "tts.default_voice_id",
 		"MAX_SYNC_TEXT_LENGTH": "tts.max_sync_text_length",
-		"SYNC_TIMEOUT":        "tts.sync_timeout",
-		"WORKER_COUNT":        "queue.worker_count",
-		"MAX_CONCURRENT_JOBS": "queue.max_concurrent_jobs",
-		"AUDIO_STORAGE_PATH":  "storage.audio_storage_path",
-		"JOB_RETENTION_HOURS": "storage.job_retention_hours",
-		"LOG_LEVEL":           "logging.level",
-		"LOG_FORMAT":          "logging.format",
+		"SYNC_TIMEOUT":         "tts.sync_timeout",
+		"WORKER_COUNT":         "queue.worker_count",
+		"MAX_CONCURRENT_JOBS":  "queue.max_concurrent_jobs",
+		"AUDIO_STORAGE_PATH":   "storage.audio_storage_path",
+		"JOB_RETENTION_HOURS":  "storage.job_retention_hours",
+		"LOG_LEVEL":            "logging.level",
+		"LOG_FORMAT":           "logging.format",
 	}
 	for envKey, configKey := range legacyEnvMappings {
 		if val := os.Getenv(envKey); val != "" {
