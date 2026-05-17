@@ -268,11 +268,11 @@ Tests assert on substring (`"mp3 only"`, `"not found"`) rather than `errors.Is` 
 - Create: `internal/provider/edge/ssml.go`
 - Create: `internal/provider/edge/ssml_test.go`
 
-- [ ] confirm `github.com/coder/websocket` is already in `go.mod` from Task 0; if not, add it: `go get github.com/coder/websocket@latest && go mod tidy`
-- [ ] create `internal/provider/edge/ssml.go` with `BuildSSML(voiceID, text string, speed *float64) string` function — escape `& < > " '` in text, format `<prosody rate="±N%">` with clamped speed, wrap in `<speak>`/`<voice>` envelope using `xml:lang` derived from voice locale prefix (e.g. `en-US-AriaNeural` → `en-US`)
-- [ ] add `formatRate(speed *float64) string` helper with the mapping from Technical Details
-- [ ] write golden-string tests in `ssml_test.go` for: nil settings → `+0%`, `Speed=1.0`, `Speed=1.5`, `Speed=0.5`, `Speed=3.0` (clamped to `+200%`), `Speed=0.0` (clamped to `-100%`), text containing `& < > " '` (verify XML escaping)
-- [ ] run `make fmt && make lint && make test` — must pass before Task 2
+- [x] confirm `github.com/coder/websocket` is already in `go.mod` from Task 0; if not, add it: `go get github.com/coder/websocket@latest && go mod tidy`
+- [x] create `internal/provider/edge/ssml.go` with `BuildSSML(voiceID, text string, speed *float64) string` function — escape `& < > " '` in text, format `<prosody rate="±N%">` with clamped speed, wrap in `<speak>`/`<voice>` envelope using `xml:lang` derived from voice locale prefix (e.g. `en-US-AriaNeural` → `en-US`)
+- [x] add `formatRate(speed *float64) string` helper with the mapping from Technical Details
+- [x] write golden-string tests in `ssml_test.go` for: nil settings → `+0%`, `Speed=1.0`, `Speed=1.5`, `Speed=0.5`, `Speed=3.0` (clamped to `+200%`), `Speed=0.0` (clamped to `-100%`), text containing `& < > " '` (verify XML escaping)
+- [x] run `make fmt && make lint && make test` — must pass before Task 2
 
 ### Task 2: Add voice catalog fetch + in-memory cache
 
