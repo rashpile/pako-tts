@@ -280,13 +280,13 @@ Tests assert on substring (`"mp3 only"`, `"not found"`) rather than `errors.Is` 
 - Create: `internal/provider/edge/voices.go`
 - Create: `internal/provider/edge/voices_test.go`
 
-- [ ] create `VoiceCache` struct with `sync.RWMutex`, `voices []domain.Voice`, `fetchedAt time.Time`, `ttl time.Duration`, `httpClient *http.Client`, plus a `singleflight.Group` to coalesce concurrent fetches (import `golang.org/x/sync/singleflight`)
-- [ ] add `NewVoiceCache(ttl time.Duration, httpClient *http.Client) *VoiceCache` constructor — default httpClient with 10s timeout if nil
-- [ ] add `(c *VoiceCache) List(ctx context.Context) ([]domain.Voice, error)` — RLock fast path returns cached if fresh; otherwise upgrade to Lock, re-check freshness (double-checked locking), then use `singleflight.Do("fetch", ...)` to dedupe concurrent first-call fetchers; refresh when `ttl > 0 && time.Since(fetchedAt) > ttl`; on fetch failure with non-empty cache → log warning, return cached; on failure with empty cache → return wrapped error
-- [ ] add `(c *VoiceCache) Lookup(voiceID string) (domain.Voice, bool)` — RLock-guarded read; returns cached voice for validation (does NOT trigger fetch; assumes List was called)
-- [ ] add private `fetch(ctx context.Context) ([]domain.Voice, error)` — GET the voices URL, decode JSON, map to `domain.Voice`
-- [ ] write tests in `voices_test.go`: success fetch (httptest returning canned 3-voice JSON), cache hit on second call, TTL expiry triggers refetch, stale-serve-on-failure (first call succeeds, second call hits failing endpoint, returns stale), error on empty cache + failure, JSON mapping correctness (`ShortName`→`VoiceID`, `Locale`→`Language`), **concurrent first-call coalescing** (spawn 10 goroutines calling `List` against a server that counts requests; assert exactly 1 upstream fetch)
-- [ ] run `make fmt && make lint && make test` — must pass before Task 3
+- [x] create `VoiceCache` struct with `sync.RWMutex`, `voices []domain.Voice`, `fetchedAt time.Time`, `ttl time.Duration`, `httpClient *http.Client`, plus a `singleflight.Group` to coalesce concurrent fetches (import `golang.org/x/sync/singleflight`)
+- [x] add `NewVoiceCache(ttl time.Duration, httpClient *http.Client) *VoiceCache` constructor — default httpClient with 10s timeout if nil
+- [x] add `(c *VoiceCache) List(ctx context.Context) ([]domain.Voice, error)` — RLock fast path returns cached if fresh; otherwise upgrade to Lock, re-check freshness (double-checked locking), then use `singleflight.Do("fetch", ...)` to dedupe concurrent first-call fetchers; refresh when `ttl > 0 && time.Since(fetchedAt) > ttl`; on fetch failure with non-empty cache → log warning, return cached; on failure with empty cache → return wrapped error
+- [x] add `(c *VoiceCache) Lookup(voiceID string) (domain.Voice, bool)` — RLock-guarded read; returns cached voice for validation (does NOT trigger fetch; assumes List was called)
+- [x] add private `fetch(ctx context.Context) ([]domain.Voice, error)` — GET the voices URL, decode JSON, map to `domain.Voice`
+- [x] write tests in `voices_test.go`: success fetch (httptest returning canned 3-voice JSON), cache hit on second call, TTL expiry triggers refetch, stale-serve-on-failure (first call succeeds, second call hits failing endpoint, returns stale), error on empty cache + failure, JSON mapping correctness (`ShortName`→`VoiceID`, `Locale`→`Language`), **concurrent first-call coalescing** (spawn 10 goroutines calling `List` against a server that counts requests; assert exactly 1 upstream fetch)
+- [x] run `make fmt && make lint && make test` — must pass before Task 3
 
 ### Task 3: Add WebSocket client (config + SSML messages, binary frame reassembly)
 
