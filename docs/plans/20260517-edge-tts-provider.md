@@ -375,10 +375,10 @@ Tests assert on substring (`"mp3 only"`, `"not found"`) rather than `errors.Is` 
 **Files:**
 - Create: `docs/edge.md`
 
-- [ ] create `docs/edge.md` mirroring the structure of `docs/elevenlabs.md` and `docs/gemini.md`
-- [ ] sections: Overview (free, no API key, reverse-engineered, MS-may-break disclaimer), Configuration (yaml example, field reference), Voices (~400 across 70+ locales, fetched live from upstream voices endpoint, cached per `voices_cache_ttl`), Settings (only `Speed` honored — mapped to SSML `<prosody rate>`; all others silently ignored), Output Format (MP3 only — `wav` requests return an error), Stability Caveat (one paragraph), Running Live Tests (`go test -tags=live ./internal/provider/edge/`)
-- [ ] no code tests; this task delivers documentation
-- [ ] run `make fmt && make lint && make test` — must pass before Task 9
+- [x] create `docs/edge.md` mirroring the structure of `docs/elevenlabs.md` and `docs/gemini.md`
+- [x] sections: Overview (free, no API key, reverse-engineered, MS-may-break disclaimer), Configuration (yaml example, field reference), Voices (~400 across 70+ locales, fetched live from upstream voices endpoint, cached per `voices_cache_ttl`), Settings (only `Speed` honored — mapped to SSML `<prosody rate>`; all others silently ignored), Output Format (MP3 only — `wav` requests return an error), Stability Caveat (one paragraph), Running Live Tests (`go test -tags=live ./internal/provider/edge/`)
+- [x] no code tests; this task delivers documentation
+- [x] run `make fmt && make lint && make test` — must pass before Task 9
 
 ### Task 9: Verify acceptance criteria
 
