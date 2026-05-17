@@ -294,13 +294,13 @@ Tests assert on substring (`"mp3 only"`, `"not found"`) rather than `errors.Is` 
 - Create: `internal/provider/edge/client.go`
 - Create: `internal/provider/edge/client_test.go`
 
-- [ ] create `Client` struct holding base WSS URL and optional dial options (`HTTPHeader` for `Origin`/`User-Agent`)
-- [ ] add `NewClient() *Client` constructor with hardcoded WSS URL constant and `TrustedClientToken` const (with code comment explaining reverse-engineered provenance and stability caveat)
-- [ ] add `Synthesize(ctx context.Context, ssml string) ([]byte, error)` — generate 32-char hex `X-RequestId`, dial WSS via `nhooyr.io/websocket.Dial`, send config message (text frame with MS framing + JSON body declaring `audio-24khz-48kbitrate-mono-mp3`), send SSML message (text frame with MS framing + body), loop reading frames
-- [ ] in read loop: text frames → parse `Path:` header, log other paths, exit on `Path:turn.end`; binary frames → read first 2 bytes big-endian as header length, skip header bytes, append remaining bytes to buffer
-- [ ] return concatenated MP3 bytes; on context cancel or unexpected close → return wrapped error
-- [ ] add helper to build the MS message framing (timestamp formatted as RFC3339 UTC with `Z`)
-- [ ] write tests in `client_test.go`: spin up `httptest.NewServer` with handler that calls `websocket.Accept` (coder/websocket), reads config message + SSML message (assert framing structure), sends back canned binary audio frames + `turn.end`, verify reassembled MP3 bytes match. Cover the following cases:
+- [x] create `Client` struct holding base WSS URL and optional dial options (`HTTPHeader` for `Origin`/`User-Agent`)
+- [x] add `NewClient() *Client` constructor with hardcoded WSS URL constant and `TrustedClientToken` const (with code comment explaining reverse-engineered provenance and stability caveat)
+- [x] add `Synthesize(ctx context.Context, ssml string) ([]byte, error)` — generate 32-char hex `X-RequestId`, dial WSS via `nhooyr.io/websocket.Dial`, send config message (text frame with MS framing + JSON body declaring `audio-24khz-48kbitrate-mono-mp3`), send SSML message (text frame with MS framing + body), loop reading frames
+- [x] in read loop: text frames → parse `Path:` header, log other paths, exit on `Path:turn.end`; binary frames → read first 2 bytes big-endian as header length, skip header bytes, append remaining bytes to buffer
+- [x] return concatenated MP3 bytes; on context cancel or unexpected close → return wrapped error
+- [x] add helper to build the MS message framing (timestamp formatted as RFC3339 UTC with `Z`)
+- [x] write tests in `client_test.go`: spin up `httptest.NewServer` with handler that calls `websocket.Accept` (coder/websocket), reads config message + SSML message (assert framing structure), sends back canned binary audio frames + `turn.end`, verify reassembled MP3 bytes match. Cover the following cases:
   - happy path: 2 binary audio frames + `turn.end` → reassembled MP3 bytes match concatenation
   - **assert `Origin` and `User-Agent` headers** reach the test server (guards against future regression — upstream requires them)
   - `turn.end` received without any audio frame → expect wrapped error
@@ -308,7 +308,7 @@ Tests assert on substring (`"mp3 only"`, `"not found"`) rather than `errors.Is` 
   - malformed binary frame: header length larger than frame body → expect wrapped parse error
   - text frame with unknown `Path:` value interleaved before `turn.end` → ignored, synthesis still succeeds
   - server closes connection without sending `turn.end` → expect wrapped error
-- [ ] run `make fmt && make lint && make test` — must pass before Task 4
+- [x] run `make fmt && make lint && make test` — must pass before Task 4
 
 ### Task 4: Add Provider implementing TTSProvider interface
 
