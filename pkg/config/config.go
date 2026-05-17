@@ -230,6 +230,8 @@ func loadProvidersConfig(v *viper.Viper, cfg *Config) error {
 			VoicesEndpoint: getString(providerMap, "voices_endpoint"),
 			HealthEndpoint: getString(providerMap, "health_endpoint"),
 			DefaultStyle:   expandEnvVars(getString(providerMap, "default_style")),
+			DefaultVoice:   getString(providerMap, "default_voice"),
+			VoicesCacheTTL: getDuration(providerMap, "voices_cache_ttl", 0),
 		}
 
 		// Set defaults for selfhosted endpoints

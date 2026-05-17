@@ -339,14 +339,14 @@ Tests assert on substring (`"mp3 only"`, `"not found"`) rather than `errors.Is` 
 - Modify: `pkg/config/config.go`
 - Modify: `pkg/config/config_test.go`
 
-- [ ] add `import "github.com/pako-tts/server/internal/provider/edge"` to `factory.go`
-- [ ] add `RegisterFactory("edge", edgeFactory)` line in `init()` (factory.go:19)
-- [ ] add `edgeFactory` function mirroring `geminiFactory` (factory.go:47) — `return edge.NewProviderFromConfig(cfg, isDefault)`
-- [ ] add `DefaultVoice string` and `VoicesCacheTTL time.Duration` fields to `ProviderConfig` struct (config.go:30) with `mapstructure` tags and `// For edge` comments
-- [ ] **CRITICAL** (CLAUDE.md): add `DefaultVoice: getString(providerMap, "default_voice")` and `VoicesCacheTTL: getDuration(providerMap, "voices_cache_ttl", 0)` to `loadProvidersConfig` manual decoder (config.go:219)
-- [ ] extend `factory_test.go` to assert `Get("edge")` returns a provider after factory registration (mirror existing gemini assertion if present, otherwise add one)
-- [ ] extend `config_test.go` with a YAML fixture that includes an `edge` provider with both new fields set; verify both fields are decoded correctly (this proves the manual decoder is updated, not just the struct tag)
-- [ ] run `make fmt && make lint && make test` — must pass before Task 6
+- [x] add `import "github.com/pako-tts/server/internal/provider/edge"` to `factory.go`
+- [x] add `RegisterFactory("edge", edgeFactory)` line in `init()` (factory.go:19)
+- [x] add `edgeFactory` function mirroring `geminiFactory` (factory.go:47) — `return edge.NewProviderFromConfig(cfg, isDefault)`
+- [x] add `DefaultVoice string` and `VoicesCacheTTL time.Duration` fields to `ProviderConfig` struct (config.go:30) with `mapstructure` tags and `// For edge` comments
+- [x] **CRITICAL** (CLAUDE.md): add `DefaultVoice: getString(providerMap, "default_voice")` and `VoicesCacheTTL: getDuration(providerMap, "voices_cache_ttl", 0)` to `loadProvidersConfig` manual decoder (config.go:219)
+- [x] extend `factory_test.go` to assert `Get("edge")` returns a provider after factory registration (mirror existing gemini assertion if present, otherwise add one)
+- [x] extend `config_test.go` with a YAML fixture that includes an `edge` provider with both new fields set; verify both fields are decoded correctly (this proves the manual decoder is updated, not just the struct tag)
+- [x] run `make fmt && make lint && make test` — must pass before Task 6
 
 ### Task 6: Add live smoke test (build-tagged)
 
