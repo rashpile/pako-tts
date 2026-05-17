@@ -365,10 +365,10 @@ Tests assert on substring (`"mp3 only"`, `"not found"`) rather than `errors.Is` 
 **Files:**
 - Modify: `config.yaml`
 
-- [ ] add commented-out `edge` provider block to `config.yaml` (mirroring the gemini/selfhosted entries) with all available fields shown (`name`, `type`, `default_voice`, `max_concurrent`, `timeout`, `voices_cache_ttl`) and inline comments explaining each
-- [ ] keep `default: "elevenlabs"` — do NOT change the default provider as part of this plan
-- [ ] no tests required for this task (config example only); YAML validity is covered transitively by `pkg/config/config_test.go` parsing the same shape in Task 5 — manual server-start check moved to Post-Completion
-- [ ] run `make fmt && make lint && make test` — must pass before Task 8
+- [x] add commented-out `edge` provider block to `config.yaml` (mirroring the gemini/selfhosted entries) with all available fields shown (`name`, `type`, `default_voice`, `max_concurrent`, `timeout`, `voices_cache_ttl`) and inline comments explaining each
+- [x] keep `default: "elevenlabs"` — do NOT change the default provider as part of this plan
+- [x] no tests required for this task (config example only); YAML validity is covered transitively by `pkg/config/config_test.go` parsing the same shape in Task 5 — manual server-start check moved to Post-Completion
+- [x] run `make fmt && make lint && make test` — must pass before Task 8
 
 ### Task 8: Write docs/edge.md
 
