@@ -49,6 +49,9 @@ func textFrame(path string) []byte {
 // instead of waiting for the client to close.
 // pauseBeforeReply lets the server hold off before sending any frames so the
 // context-cancel test has a window in which to cancel.
+// readyForCancel, if non-nil, is closed by the server once it has read the
+// client's outbound frames — used by the context-cancel test to synchronize
+// "cancel only after Read is parked" instead of relying on time.Sleep.
 type serverScript struct {
 	mu               sync.Mutex
 	recordedHeaders  http.Header
@@ -56,6 +59,7 @@ type serverScript struct {
 	reply            []frame
 	closeAfterReply  bool
 	pauseBeforeReply time.Duration
+	readyForCancel   chan struct{}
 }
 
 // newTestServer spins up an httptest.Server whose handler accepts a single
@@ -93,6 +97,13 @@ func newTestServer(t *testing.T, script *serverScript) *httptest.Server {
 			script.mu.Unlock()
 		}
 
+		// Signal that the server has consumed the client's outbound frames —
+		// callers waiting on this channel know the client is now parked on
+		// its next Read and is safe to cancel without racing the dial.
+		if script.readyForCancel != nil {
+			close(script.readyForCancel)
+		}
+
 		if script.pauseBeforeReply > 0 {
 			select {
 			case <-time.After(script.pauseBeforeReply):
@@ -122,7 +133,7 @@ func newTestServer(t *testing.T, script *serverScript) *httptest.Server {
 // newClientFor wires a fresh Client at the test server's URL. httptest gives
 // us an http:// URL; coder/websocket Dial accepts that and upgrades it.
 func newClientFor(srv *httptest.Server) *Client {
-	return newClientForTest(srv.URL)
+	return newClient(srv.URL)
 }
 
 func TestClient_SynthesizeHappyPath(t *testing.T) {
@@ -196,19 +207,22 @@ func TestClient_TurnEndWithoutAudio(t *testing.T) {
 }
 
 func TestClient_ContextCancelMidRead(t *testing.T) {
-	// Server pauses for longer than the client's context timeout — guarantees
-	// the client is blocked on Read when the context fires.
+	// Server signals via readyForCancel once it has consumed both outbound
+	// frames — at that point the client is guaranteed to be parked on its
+	// next Read, so cancelling the context is race-free (no time.Sleep
+	// against dial latency, which previously made this test flaky under CI
+	// load).
 	script := &serverScript{
-		pauseBeforeReply: 500 * time.Millisecond,
+		pauseBeforeReply: 5 * time.Second, // server holds reply long after cancel lands
 		reply:            []frame{{data: textFrame("turn.end")}},
+		readyForCancel:   make(chan struct{}),
 	}
 	srv := newTestServer(t, script)
 	defer srv.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	// Cancel shortly after dial completes — the read loop will be parked.
 	go func() {
-		time.Sleep(50 * time.Millisecond)
+		<-script.readyForCancel
 		cancel()
 	}()
 

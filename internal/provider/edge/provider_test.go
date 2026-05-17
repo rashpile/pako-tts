@@ -80,16 +80,30 @@ func cachedVoices() []domain.Voice {
 // --- NewProvider / NewProviderFromConfig ---
 
 func TestNewProvider_DefaultsMaxConcurrentWhenZero(t *testing.T) {
-	p := NewProvider("", 0, 0, false)
+	p := NewProvider("", 0, 0, 0)
 	if p.MaxConcurrent() != defaultMaxConcurrent {
 		t.Errorf("MaxConcurrent: got %d, want %d", p.MaxConcurrent(), defaultMaxConcurrent)
 	}
 }
 
 func TestNewProvider_RespectsExplicitMaxConcurrent(t *testing.T) {
-	p := NewProvider("", 0, 7, false)
+	p := NewProvider("", 0, 7, 0)
 	if p.MaxConcurrent() != 7 {
 		t.Errorf("MaxConcurrent: got %d, want %d", p.MaxConcurrent(), 7)
+	}
+}
+
+func TestNewProvider_DefaultsTimeoutWhenZero(t *testing.T) {
+	p := NewProvider("", 0, 0, 0)
+	if p.timeout != defaultRequestTimeout {
+		t.Errorf("timeout: got %v, want default %v", p.timeout, defaultRequestTimeout)
+	}
+}
+
+func TestNewProvider_RespectsExplicitTimeout(t *testing.T) {
+	p := NewProvider("", 0, 0, 7*time.Second)
+	if p.timeout != 7*time.Second {
+		t.Errorf("timeout: got %v, want 7s", p.timeout)
 	}
 }
 
@@ -104,8 +118,8 @@ func TestNewProviderFromConfig_AppliesDefaults(t *testing.T) {
 	if p.defaultVoice != "" {
 		t.Errorf("defaultVoice: got %q, want empty", p.defaultVoice)
 	}
-	if !p.isDefault {
-		t.Error("isDefault: expected true")
+	if p.timeout != defaultRequestTimeout {
+		t.Errorf("timeout: got %v, want default %v", p.timeout, defaultRequestTimeout)
 	}
 }
 
@@ -115,6 +129,7 @@ func TestNewProviderFromConfig_WiresFieldsThrough(t *testing.T) {
 		MaxConcurrent:  3,
 		DefaultVoice:   "de-DE-KatjaNeural",
 		VoicesCacheTTL: 5 * time.Minute,
+		Timeout:        15 * time.Second,
 	}, false)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -128,19 +143,22 @@ func TestNewProviderFromConfig_WiresFieldsThrough(t *testing.T) {
 	if p.voiceCache.ttl != 5*time.Minute {
 		t.Errorf("voiceCache.ttl: got %v, want 5m", p.voiceCache.ttl)
 	}
+	if p.timeout != 15*time.Second {
+		t.Errorf("timeout: got %v, want 15s", p.timeout)
+	}
 }
 
 // --- Name / Type ---
 
 func TestProvider_Name(t *testing.T) {
-	p := NewProvider("", 0, 0, false)
+	p := NewProvider("", 0, 0, 0)
 	if p.Name() != "edge" {
 		t.Errorf("Name: got %q, want 'edge'", p.Name())
 	}
 }
 
 func TestProvider_Type(t *testing.T) {
-	p := NewProvider("", 0, 0, false)
+	p := NewProvider("", 0, 0, 0)
 	if p.Type() != "EdgeProvider" {
 		t.Errorf("Type: got %q, want 'EdgeProvider'", p.Type())
 	}
@@ -233,22 +251,29 @@ func TestProvider_Synthesize_VoiceResolution(t *testing.T) {
 // --- Synthesize: error paths ---
 
 func TestProvider_Synthesize_WAVRejected(t *testing.T) {
-	fake := &fakeSynthesizer{mp3: []byte{0x00}}
-	p := newProviderForTest(fake, newPrePopulatedCache(t, cachedVoices()), "en-US-AriaNeural", 4)
+	// Defense-in-depth: even though the API handler validates output_format
+	// before this provider sees it, we reject case variants here too.
+	tests := []string{"wav", "WAV", "Wav"}
+	for _, fmtVal := range tests {
+		t.Run("output_format="+fmtVal, func(t *testing.T) {
+			fake := &fakeSynthesizer{mp3: []byte{0x00}}
+			p := newProviderForTest(fake, newPrePopulatedCache(t, cachedVoices()), "en-US-AriaNeural", 4)
 
-	_, err := p.Synthesize(context.Background(), &domain.SynthesisRequest{
-		Text:         "hello",
-		VoiceID:      "en-US-AriaNeural",
-		OutputFormat: "wav",
-	})
-	if err == nil {
-		t.Fatal("Synthesize(wav): expected error, got nil")
-	}
-	if !strings.Contains(err.Error(), "mp3 only") {
-		t.Errorf("error message should mention 'mp3 only', got: %v", err)
-	}
-	if fake.Calls() != 0 {
-		t.Errorf("client should NOT have been called on rejected request, got %d calls", fake.Calls())
+			_, err := p.Synthesize(context.Background(), &domain.SynthesisRequest{
+				Text:         "hello",
+				VoiceID:      "en-US-AriaNeural",
+				OutputFormat: fmtVal,
+			})
+			if err == nil {
+				t.Fatal("Synthesize(wav): expected error, got nil")
+			}
+			if !strings.Contains(err.Error(), "mp3 only") {
+				t.Errorf("error message should mention 'mp3 only', got: %v", err)
+			}
+			if fake.Calls() != 0 {
+				t.Errorf("client should NOT have been called on rejected request, got %d calls", fake.Calls())
+			}
+		})
 	}
 }
 
@@ -384,6 +409,159 @@ func TestProvider_Synthesize_ClientErrorPropagates(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "connection refused") {
 		t.Errorf("expected upstream error text in result, got: %v", err)
+	}
+	// The deferred activeJobs decrement must fire even when the client returns
+	// an error, otherwise the counter leaks and the provider eventually looks
+	// permanently busy to the registry.
+	if got := p.ActiveJobs(); got != 0 {
+		t.Errorf("ActiveJobs after error: got %d, want 0 (defer should have decremented)", got)
+	}
+}
+
+// TestProvider_Synthesize_WrapsCacheLoadErrorWithPrefix asserts the
+// "load voice catalog" error prefix the provider emits when the cache is
+// empty AND the upstream fetch fails. The handler layer surfaces this as a
+// 503 with the message intact — callers grep on this prefix.
+func TestProvider_Synthesize_WrapsCacheLoadErrorWithPrefix(t *testing.T) {
+	// Stand up a voices server that always 503s — fresh cache + failing
+	// upstream → wrapped error.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	cache := NewVoiceCache(0, &http.Client{Timeout: 2 * time.Second}, nil)
+	cache.url = srv.URL
+
+	fake := &fakeSynthesizer{mp3: []byte{0x00}}
+	p := newProviderForTest(fake, cache, "", 4)
+
+	_, err := p.Synthesize(context.Background(), &domain.SynthesisRequest{
+		Text:    "hello",
+		VoiceID: "en-US-AriaNeural",
+	})
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if !strings.Contains(err.Error(), "load voice catalog") {
+		t.Errorf("error = %q, want substring %q", err.Error(), "load voice catalog")
+	}
+	if fake.Calls() != 0 {
+		t.Errorf("client should not have been called when cache load fails, got %d calls", fake.Calls())
+	}
+}
+
+// TestProvider_Synthesize_AppliesRequestTimeout exercises the timeout wiring:
+// with a small per-request timeout configured on the provider, a synthesizer
+// that blocks longer than the timeout must surface a deadline error and the
+// activeJobs counter must still decrement.
+func TestProvider_Synthesize_AppliesRequestTimeout(t *testing.T) {
+	// Fake synthesizer that respects the inbound context — if the provider
+	// applies its timeout correctly, the context's Done channel fires before
+	// the synthesizer ever returns.
+	blockSyn := &blockingSynthesizer{}
+	p := newProvider(blockSyn, newPrePopulatedCache(t, cachedVoices()), "", 4, 50*time.Millisecond)
+
+	start := time.Now()
+	_, err := p.Synthesize(context.Background(), &domain.SynthesisRequest{
+		Text:    "hello",
+		VoiceID: "en-US-AriaNeural",
+	})
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("expected timeout-driven error, got nil")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("error = %v, want errors.Is(err, context.DeadlineExceeded)", err)
+	}
+	// Sanity: the call should have unblocked roughly when the timeout fired,
+	// not after the synthesizer's natural 5s sleep.
+	if elapsed > 2*time.Second {
+		t.Errorf("Synthesize took %v; expected near 50ms timeout", elapsed)
+	}
+	if got := p.ActiveJobs(); got != 0 {
+		t.Errorf("ActiveJobs after timeout: got %d, want 0", got)
+	}
+}
+
+// blockingSynthesizer respects ctx so the test can assert the provider's
+// timeout actually fires.
+type blockingSynthesizer struct{}
+
+func (b *blockingSynthesizer) Synthesize(ctx context.Context, _ string) ([]byte, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(5 * time.Second):
+		return []byte{0xFF}, nil
+	}
+}
+
+// --- IsAvailable ---
+
+// TestProvider_IsAvailable_FreshWindowFastPath verifies the fast path: when
+// the cache has voices and was fetched within the freshness window, no
+// upstream probe is issued.
+func TestProvider_IsAvailable_FreshWindowFastPath(t *testing.T) {
+	// Stand up a counter server that should never be hit on the fast path.
+	var calls int64
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt64(&calls, 1)
+	}))
+	defer srv.Close()
+	cache := NewVoiceCache(0, &http.Client{Timeout: 2 * time.Second}, nil)
+	cache.url = srv.URL
+	// Pre-populate the cache so isFresh() returns true without going to net.
+	cache.voices = cachedVoices()
+	cache.fetchedAt = time.Now()
+
+	p := newProviderForTest(&fakeSynthesizer{}, cache, "", 4)
+	if !p.IsAvailable(context.Background()) {
+		t.Fatal("IsAvailable: expected true on fresh cache")
+	}
+	if got := atomic.LoadInt64(&calls); got != 0 {
+		t.Errorf("upstream calls: got %d, want 0 (fast path should not probe)", got)
+	}
+}
+
+// TestProvider_IsAvailable_ColdCacheTriggersProbe verifies the slow path: an
+// empty cache forces a probe; on success the probe populates the cache and
+// returns true.
+func TestProvider_IsAvailable_ColdCacheTriggersProbe(t *testing.T) {
+	var calls int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt64(&calls, 1)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]edgeVoice{
+			{ShortName: "en-US-AriaNeural", Locale: "en-US", Gender: "Female"},
+		})
+	}))
+	defer srv.Close()
+	cache := NewVoiceCache(0, &http.Client{Timeout: 2 * time.Second}, nil)
+	cache.url = srv.URL
+	// Cache starts empty → fast path fails → probe issued.
+
+	p := newProviderForTest(&fakeSynthesizer{}, cache, "", 4)
+	if !p.IsAvailable(context.Background()) {
+		t.Fatal("IsAvailable: expected true after successful cold-cache probe")
+	}
+	if got := atomic.LoadInt64(&calls); got != 1 {
+		t.Errorf("upstream calls: got %d, want 1 (cold-cache should probe exactly once)", got)
+	}
+}
+
+// TestProvider_IsAvailable_ColdCacheFailureReportsUnavailable verifies that a
+// failing upstream on an empty cache surfaces as IsAvailable=false.
+func TestProvider_IsAvailable_ColdCacheFailureReportsUnavailable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	cache := NewVoiceCache(0, &http.Client{Timeout: 2 * time.Second}, nil)
+	cache.url = srv.URL
+
+	p := newProviderForTest(&fakeSynthesizer{}, cache, "", 4)
+	if p.IsAvailable(context.Background()) {
+		t.Error("IsAvailable: expected false when cold cache cannot be populated")
 	}
 }
 

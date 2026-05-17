@@ -120,9 +120,9 @@ Returns an empty list.
 
 Only `voice_settings.speed` is honored. All other `voice_settings` fields are accepted but **silently ignored** (this matches the existing dumb pass-through pattern used by every provider).
 
-### `speed` (0.0 – 3.0)
+### `speed` (recommended range 0.0 – 3.0)
 
-Maps to SSML `<prosody rate="±N%">` in the request envelope.
+Maps to SSML `<prosody rate="±N%">` in the request envelope. Values outside the recommended range are accepted by the API but silently clamped — the underlying SSML rate is bounded to `[-100%, +200%]`, so `speed=10.0` produces the same audio as `speed=3.0`.
 
 | `speed` | Mapped to | Effect |
 |---|---|---|

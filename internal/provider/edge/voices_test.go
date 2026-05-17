@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -120,14 +121,20 @@ func TestVoiceCache_ListCachesAcrossCalls(t *testing.T) {
 
 func TestVoiceCache_ListTTLExpiryTriggersRefetch(t *testing.T) {
 	var calls int64
-	// Very short TTL so we can force a refresh without time.Sleep gymnastics.
-	c, srv := newCacheWithServer(t, 10*time.Millisecond, voicesHandler(t, &calls))
+	// Use an injectable clock so the test doesn't depend on real-time sleep —
+	// jump time forward past the TTL without blocking.
+	clock := newTestClock(time.Unix(1_700_000_000, 0))
+	restore := overrideTimeNow(clock.Now)
+	defer restore()
+
+	c, srv := newCacheWithServer(t, 1*time.Second, voicesHandler(t, &calls))
 	defer srv.Close()
 
 	if _, err := c.List(context.Background()); err != nil {
 		t.Fatalf("first List: %v", err)
 	}
-	time.Sleep(20 * time.Millisecond)
+	// Advance well past the TTL window.
+	clock.Advance(2 * time.Second)
 	if _, err := c.List(context.Background()); err != nil {
 		t.Fatalf("second List (post-TTL): %v", err)
 	}
@@ -157,8 +164,14 @@ func (f *flakyHandler) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 
 func TestVoiceCache_StaleServeOnFailure(t *testing.T) {
 	h := &flakyHandler{firstNOK: 1}
-	// Short TTL so the second List call triggers a refresh.
-	c, srv := newCacheWithServer(t, 10*time.Millisecond, h)
+	// Inject a fake clock so we can force "TTL elapsed" without time.Sleep —
+	// previously this used a 20ms sleep against a 10ms TTL which was flaky
+	// under heavy CI load.
+	clock := newTestClock(time.Unix(1_700_000_000, 0))
+	restore := overrideTimeNow(clock.Now)
+	defer restore()
+
+	c, srv := newCacheWithServer(t, 1*time.Second, h)
 	defer srv.Close()
 
 	first, err := c.List(context.Background())
@@ -169,8 +182,9 @@ func TestVoiceCache_StaleServeOnFailure(t *testing.T) {
 		t.Fatalf("first List: got %d voices, want 3", len(first))
 	}
 
-	// Wait past TTL so the next call will attempt a refresh — which will fail.
-	time.Sleep(20 * time.Millisecond)
+	// Advance the clock past the TTL — the next call attempts a refresh
+	// which fails (handler returns 503 after firstNOK=1).
+	clock.Advance(2 * time.Second)
 
 	second, err := c.List(context.Background())
 	if err != nil {
@@ -290,5 +304,105 @@ func TestVoiceCache_NilHTTPClientDefaults(t *testing.T) {
 	}
 	if c.logger == nil {
 		t.Fatal("NewVoiceCache: logger was nil, expected a default no-op logger")
+	}
+}
+
+// deadlineCapturingTransport wraps an http.RoundTripper and records the
+// deadline of the request context it receives. Used by the fetch-timeout
+// tests below to assert that fetch wraps a background context in WithTimeout
+// while leaving caller-supplied deadlines intact.
+type deadlineCapturingTransport struct {
+	inner    http.RoundTripper
+	mu       sync.Mutex
+	deadline time.Time
+	ok       bool
+}
+
+func (d *deadlineCapturingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	dl, ok := req.Context().Deadline()
+	d.mu.Lock()
+	d.deadline, d.ok = dl, ok
+	d.mu.Unlock()
+	return d.inner.RoundTrip(req)
+}
+
+// TestVoiceCache_FetchAppliesTimeoutWhenContextHasNoDeadline exercises the
+// `if _, hasDeadline := ctx.Deadline(); !hasDeadline { ... }` branch in fetch.
+// We assert the *outgoing* request context carries a deadline by inspecting
+// it from a custom RoundTripper.
+func TestVoiceCache_FetchAppliesTimeoutWhenContextHasNoDeadline(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(cannedVoices())
+	}))
+	defer srv.Close()
+
+	tr := &deadlineCapturingTransport{inner: http.DefaultTransport}
+	c := NewVoiceCache(0, &http.Client{Transport: tr, Timeout: 5 * time.Second}, nil)
+	c.url = srv.URL
+
+	if _, err := c.List(context.Background()); err != nil {
+		t.Fatalf("List: unexpected error: %v", err)
+	}
+
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if !tr.ok {
+		t.Error("fetch should apply a deadline when the caller's context has none")
+	}
+}
+
+// TestVoiceCache_FetchKeepsCallerDeadline verifies the other branch: when the
+// caller's context already has a deadline, fetch leaves it alone rather than
+// shortening or extending it to the package fallback.
+func TestVoiceCache_FetchKeepsCallerDeadline(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(cannedVoices())
+	}))
+	defer srv.Close()
+
+	tr := &deadlineCapturingTransport{inner: http.DefaultTransport}
+	c := NewVoiceCache(0, &http.Client{Transport: tr, Timeout: 5 * time.Second}, nil)
+	c.url = srv.URL
+
+	// Caller-supplied deadline. fetch must NOT extend or shorten this.
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	callerDeadline, _ := ctx.Deadline()
+
+	if _, err := c.List(ctx); err != nil {
+		t.Fatalf("List: unexpected error: %v", err)
+	}
+
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if !tr.ok {
+		t.Fatal("expected outgoing request context to carry a deadline")
+	}
+	// The deadline observed must equal (within scheduling jitter) the caller
+	// deadline — not the package fallback (10s) further out.
+	if tr.deadline.After(callerDeadline.Add(50 * time.Millisecond)) {
+		t.Errorf("fetch overrode caller deadline: caller=%v outgoing=%v", callerDeadline, tr.deadline)
+	}
+}
+
+// TestVoiceCache_ListWrapsFetchErrorWithLoadVoiceCatalogPrefix verifies the
+// provider-facing error path: empty cache + upstream failure → wrapped error
+// whose message includes "edge: fetch voices". The provider's Synthesize
+// further wraps this as "edge: load voice catalog: ..." (asserted in
+// provider_test.go) — here we confirm the cache layer's contribution.
+func TestVoiceCache_ListWrapsFetchErrorWithEdgePrefix(t *testing.T) {
+	c, srv := newCacheWithServer(t, 0, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	_, err := c.List(context.Background())
+	if err == nil {
+		t.Fatal("List: expected error, got nil")
+	}
+	if !strings.Contains(err.Error(), "edge: fetch voices") {
+		t.Errorf("error = %q, want to contain %q", err.Error(), "edge: fetch voices")
 	}
 }

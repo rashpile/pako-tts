@@ -22,7 +22,7 @@ import (
 // upstream is briefly unreachable, but surfaces real regressions when run
 // manually.
 func TestLive_Synthesize(t *testing.T) {
-	p := NewProvider("", 0, 4, false)
+	p := NewProvider("", 0, 4, 0)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -76,7 +76,7 @@ func TestLive_Synthesize(t *testing.T) {
 // TestLive_ListVoices asserts the upstream catalog includes the well-known
 // en-US-AriaNeural voice — a stable canary for the voices endpoint contract.
 func TestLive_ListVoices(t *testing.T) {
-	p := NewProvider("", 0, 4, false)
+	p := NewProvider("", 0, 4, 0)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

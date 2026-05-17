@@ -99,10 +99,9 @@ func NewVoiceCache(ttl time.Duration, httpClient *http.Client, logger *zap.Logge
 //
 // Concurrency model:
 //   - RLock-guarded fast path returns the cached list when it is fresh.
-//   - Otherwise the call upgrades to Lock for a double-check (handles the
-//     race where another goroutine fetched between RUnlock and Lock).
-//   - The actual fetch is performed inside singleflight.Do, so N concurrent
-//     cold-cache callers issue exactly 1 upstream request.
+//   - Otherwise singleflight.Do dedupes concurrent fetchers — exactly one
+//     goroutine reaches the upstream per cold-cache window.
+//   - The mutex is held only briefly to commit results / snapshot the slice.
 //
 // Failure handling:
 //   - Fetch failure with a non-empty cache → warn-log, serve stale cache.
@@ -116,18 +115,11 @@ func (c *VoiceCache) List(ctx context.Context) ([]domain.Voice, error) {
 	}
 	c.mu.RUnlock()
 
-	// Use singleflight to coalesce concurrent fetchers. The block inside Do
-	// re-checks freshness under the write lock to cover the case where the
-	// "leader" goroutine fetched just before we entered Do.
+	// singleflight guarantees only one fetcher proceeds at a time per key;
+	// any other goroutines that arrive while the fetch is in flight wait on
+	// the same future. No additional locking is needed around the call itself
+	// — the mutex is only taken to commit the result.
 	result, err, _ := c.sf.Do(singleflightKey, func() (any, error) {
-		c.mu.Lock()
-		if c.isFresh() {
-			v := c.snapshotLocked()
-			c.mu.Unlock()
-			return v, nil
-		}
-		c.mu.Unlock()
-
 		fetched, fetchErr := c.fetch(ctx)
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -146,7 +138,7 @@ func (c *VoiceCache) List(ctx context.Context) ([]domain.Voice, error) {
 		}
 
 		c.voices = fetched
-		c.fetchedAt = time.Now()
+		c.fetchedAt = timeNow()
 		return c.snapshotLocked(), nil
 	})
 	if err != nil {
@@ -171,7 +163,8 @@ func (c *VoiceCache) Lookup(voiceID string) (domain.Voice, bool) {
 
 // isFresh reports whether the cache is populated and (if a TTL is set) was
 // fetched within the TTL window. ttl <= 0 means "fresh forever once fetched".
-// Caller must hold at least RLock.
+// Caller must hold at least RLock. Uses the package-level timeNow so tests can
+// inject a fake clock.
 func (c *VoiceCache) isFresh() bool {
 	if len(c.voices) == 0 {
 		return false
@@ -179,7 +172,7 @@ func (c *VoiceCache) isFresh() bool {
 	if c.ttl <= 0 {
 		return true
 	}
-	return time.Since(c.fetchedAt) < c.ttl
+	return timeNow().Sub(c.fetchedAt) < c.ttl
 }
 
 // snapshotLocked returns a copy of the cached voices to avoid handing the

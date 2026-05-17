@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -93,17 +94,16 @@ type Client struct {
 
 // NewClient returns a Client wired to the production Edge TTS WSS endpoint.
 func NewClient() *Client {
-	return newClientForTest(wssURLBase)
+	return newClient(wssURLBase)
 }
 
-// newClientForTest constructs a Client pointed at the supplied URL. Exported
-// only to other files in this package — used by client_test.go to point the
-// client at an httptest.Server.
-func newClientForTest(url string) *Client {
+// newClient constructs a Client pointed at the supplied URL. Package-internal
+// so client_test.go can point the client at an httptest.Server.
+func newClient(baseURL string) *Client {
 	hdr := http.Header{}
 	hdr.Set("Origin", originHeader)
 	hdr.Set("User-Agent", userAgentHeader)
-	return &Client{url: url, httpHeader: hdr}
+	return &Client{url: baseURL, httpHeader: hdr}
 }
 
 // Synthesize dials the WSS endpoint, sends the config + SSML messages and
@@ -115,7 +115,7 @@ func newClientForTest(url string) *Client {
 // The caller is responsible for SSML construction (see ssml.go). Errors from
 // the network layer, parse errors and context cancellation are wrapped so they
 // surface usefully through the provider/handler error path.
-func (c *Client) Synthesize(ctx context.Context, ssml string) ([]byte, error) {
+func (c *Client) Synthesize(ctx context.Context, ssml string) (audio []byte, err error) {
 	connID, err := randomHex(connectionIDBytes)
 	if err != nil {
 		return nil, fmt.Errorf("edge: generate connection id: %w", err)
@@ -125,39 +125,46 @@ func (c *Client) Synthesize(ctx context.Context, ssml string) ([]byte, error) {
 		return nil, fmt.Errorf("edge: generate request id: %w", err)
 	}
 
-	dialURL := appendQueryParams(c.url,
+	dialURL, err := appendQueryParams(c.url,
 		"ConnectionId", connID,
 		"Sec-MS-GEC", generateSecMSGEC(),
 		"Sec-MS-GEC-Version", secMSGECVersion,
 	)
+	if err != nil {
+		return nil, fmt.Errorf("edge: build dial url: %w", err)
+	}
 
 	conn, _, err := websocket.Dial(ctx, dialURL, &websocket.DialOptions{HTTPHeader: c.httpHeader})
 	if err != nil {
 		return nil, fmt.Errorf("edge: wss dial: %w", err)
 	}
-	defer func() { _ = conn.Close(websocket.StatusInternalError, "bye") }()
+	// Use a named return error so the deferred close can pick the right status
+	// code based on the final outcome — Normal on success, InternalError on
+	// failure. coder/websocket.Close is idempotent, so a double-close is a
+	// no-op if the success path already closed gracefully.
+	defer func() {
+		if err == nil {
+			_ = conn.Close(websocket.StatusNormalClosure, "done")
+			return
+		}
+		_ = conn.Close(websocket.StatusInternalError, "bye")
+	}()
 	// Audio frames routinely exceed the 32 KiB default read limit.
 	conn.SetReadLimit(-1)
 
 	configBody := fmt.Sprintf(`{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":%q}}}}`, outputFormat)
-	if err := conn.Write(ctx, websocket.MessageText,
+	if err = conn.Write(ctx, websocket.MessageText,
 		[]byte(buildTextMsg(reqID, "speech.config", "application/json; charset=utf-8", configBody))); err != nil {
 		return nil, fmt.Errorf("edge: send config: %w", err)
 	}
 
-	if err := conn.Write(ctx, websocket.MessageText,
+	if err = conn.Write(ctx, websocket.MessageText,
 		[]byte(buildTextMsg(reqID, "ssml", "application/ssml+xml", ssml))); err != nil {
 		return nil, fmt.Errorf("edge: send ssml: %w", err)
 	}
 
-	audio, err := readSynthesis(ctx, conn)
-	if err != nil {
-		return nil, err
-	}
-	// Graceful close once we have all the audio — ignore close errors since
-	// the synthesis succeeded.
-	_ = conn.Close(websocket.StatusNormalClosure, "done")
-	return audio, nil
+	audio, err = readSynthesis(ctx, conn)
+	return audio, err
 }
 
 // readSynthesis pulls frames off the WebSocket connection until a Path:turn.end
@@ -174,9 +181,11 @@ func readSynthesis(ctx context.Context, conn *websocket.Conn) ([]byte, error) {
 	for {
 		typ, data, err := conn.Read(ctx)
 		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, fmt.Errorf("edge: read frame: %w", ctxErr)
-			}
+			// coder/websocket.Read wraps the active context error itself when
+			// the read was canceled by context, so we don't need to override.
+			// If err is a non-context cause (server abort, frame parse error)
+			// we preserve it verbatim so the caller can diagnose properly even
+			// when an upstream ctx is concurrently canceled.
 			return nil, fmt.Errorf("edge: read frame: %w", err)
 		}
 		switch typ {
@@ -184,7 +193,7 @@ func readSynthesis(ctx context.Context, conn *websocket.Conn) ([]byte, error) {
 			path := headerValue(string(data), "Path")
 			if path == "turn.end" {
 				if len(audio) == 0 {
-					return nil, errors.New("edge: turn.end received without audio")
+					return nil, errors.New("edge: no audio frames received before turn.end")
 				}
 				return audio, nil
 			}
@@ -214,32 +223,26 @@ func parseBinaryFrame(data []byte) ([]byte, error) {
 	return data[2+hdrLen:], nil
 }
 
-// appendQueryParams appends a list of key/value pairs to a URL's query string.
-// Picks "?" or "&" automatically depending on whether the URL already has a
-// query — production uses the WSS URL with ?TrustedClientToken already set;
-// tests use httptest.Server URLs with no existing query.
+// appendQueryParams appends a list of key/value pairs to a URL's query string
+// using net/url so the result is always well-formed (correct separator,
+// percent-encoded values) regardless of whether the URL already has a query.
 //
 // kv must have an even number of elements (key, value, key, value, ...). An
 // odd-length call is a programmer error and the trailing key is dropped.
-func appendQueryParams(base string, kv ...string) string {
+func appendQueryParams(base string, kv ...string) (string, error) {
 	if len(kv) == 0 {
-		return base
+		return base, nil
 	}
-	sep := "?"
-	if strings.Contains(base, "?") {
-		sep = "&"
+	u, err := url.Parse(base)
+	if err != nil {
+		return "", err
 	}
-	var b strings.Builder
-	b.Grow(len(base) + 64)
-	b.WriteString(base)
+	q := u.Query()
 	for i := 0; i+1 < len(kv); i += 2 {
-		b.WriteString(sep)
-		b.WriteString(kv[i])
-		b.WriteByte('=')
-		b.WriteString(kv[i+1])
-		sep = "&"
+		q.Set(kv[i], kv[i+1])
 	}
-	return b.String()
+	u.RawQuery = q.Encode()
+	return u.String(), nil
 }
 
 // buildTextMsg constructs an MS-framed text payload: a series of CRLF-delimited

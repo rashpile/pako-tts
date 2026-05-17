@@ -28,6 +28,12 @@ const (
 	// defaultMaxConcurrent is applied when ProviderConfig.MaxConcurrent is zero.
 	defaultMaxConcurrent = 4
 
+	// defaultRequestTimeout caps a full synthesis cycle (voice-catalog warm-up
+	// + WSS dial + read loop) when the caller's ProviderConfig.Timeout is zero.
+	// Matches the documented `timeout: 30s` default in docs/edge.md and the
+	// example config.yaml.
+	defaultRequestTimeout = 30 * time.Second
+
 	// hardcodedFallbackVoice is the last-resort voice when neither the request,
 	// the config default, nor a language-match yields a usable ID.
 	hardcodedFallbackVoice = "en-US-AriaNeural"
@@ -55,32 +61,46 @@ type Provider struct {
 	voiceCache    *VoiceCache
 	defaultVoice  string
 	maxConcurrent int
-	isDefault     bool
+	timeout       time.Duration
 	activeJobs    int32
 }
 
 // NewProvider constructs a Provider backed by a real WebSocket Client and a
 // fresh VoiceCache. defaultVoice may be empty (resolved at request time).
 // maxConcurrent <= 0 is replaced with defaultMaxConcurrent.
-func NewProvider(defaultVoice string, voicesCacheTTL time.Duration, maxConcurrent int, isDefault bool) *Provider {
-	if maxConcurrent <= 0 {
-		maxConcurrent = defaultMaxConcurrent
-	}
-	return &Provider{
-		client:        NewClient(),
-		voiceCache:    NewVoiceCache(voicesCacheTTL, nil, nil),
-		defaultVoice:  defaultVoice,
-		maxConcurrent: maxConcurrent,
-		isDefault:     isDefault,
-	}
+func NewProvider(defaultVoice string, voicesCacheTTL time.Duration, maxConcurrent int, timeout time.Duration) *Provider {
+	return newProvider(NewClient(), NewVoiceCache(voicesCacheTTL, nil, nil), defaultVoice, maxConcurrent, timeout)
 }
 
 // NewProviderFromConfig builds a Provider from the shared ProviderConfig. The
 // edge provider has no required fields — every config knob has a working
 // default. DefaultVoice may be empty (resolved at request time per the
-// fallback chain in Synthesize).
-func NewProviderFromConfig(cfg config.ProviderConfig, isDefault bool) (*Provider, error) {
-	return NewProvider(cfg.DefaultVoice, cfg.VoicesCacheTTL, cfg.MaxConcurrent, isDefault), nil
+// fallback chain in Synthesize). Timeout=0 falls back to defaultRequestTimeout.
+//
+// isDefault is accepted for parity with the other provider factories but is
+// not stored — Edge does not need to know whether it is the default; the
+// registry tracks that separately.
+func NewProviderFromConfig(cfg config.ProviderConfig, _ bool) (*Provider, error) {
+	return NewProvider(cfg.DefaultVoice, cfg.VoicesCacheTTL, cfg.MaxConcurrent, cfg.Timeout), nil
+}
+
+// newProvider is the shared construction path used by NewProvider and the
+// test-only helper below. Applies the maxConcurrent / timeout defaults in one
+// place so both entry points stay consistent.
+func newProvider(client synthesizer, voices *VoiceCache, defaultVoice string, maxConcurrent int, timeout time.Duration) *Provider {
+	if maxConcurrent <= 0 {
+		maxConcurrent = defaultMaxConcurrent
+	}
+	if timeout <= 0 {
+		timeout = defaultRequestTimeout
+	}
+	return &Provider{
+		client:        client,
+		voiceCache:    voices,
+		defaultVoice:  defaultVoice,
+		maxConcurrent: maxConcurrent,
+		timeout:       timeout,
+	}
 }
 
 // newProviderForTest constructs a Provider with caller-supplied collaborators.
@@ -88,15 +108,7 @@ func NewProviderFromConfig(cfg config.ProviderConfig, isDefault bool) (*Provider
 // a pre-populated VoiceCache without going through a real WebSocket / HTTP
 // dial.
 func newProviderForTest(client synthesizer, voices *VoiceCache, defaultVoice string, maxConcurrent int) *Provider {
-	if maxConcurrent <= 0 {
-		maxConcurrent = defaultMaxConcurrent
-	}
-	return &Provider{
-		client:        client,
-		voiceCache:    voices,
-		defaultVoice:  defaultVoice,
-		maxConcurrent: maxConcurrent,
-	}
+	return newProvider(client, voices, defaultVoice, maxConcurrent, defaultRequestTimeout)
 }
 
 // Name returns the provider identifier.
@@ -119,7 +131,17 @@ func (p *Provider) Synthesize(ctx context.Context, req *domain.SynthesisRequest)
 	atomic.AddInt32(&p.activeJobs, 1)
 	defer atomic.AddInt32(&p.activeJobs, -1)
 
-	if req.OutputFormat == "wav" {
+	// Apply the configured per-request timeout AFTER the activeJobs counter so
+	// the timeout covers the catalog warm-up AND the WSS dial+read loop. The
+	// handler layer (handlers.tts) wraps any returned error as a 503; a
+	// context deadline error therefore surfaces as a PROVIDER_UNAVAILABLE with
+	// the deadline message preserved.
+	ctx, cancel := context.WithTimeout(ctx, p.timeout)
+	defer cancel()
+
+	// strings.EqualFold defends against case variants ("WAV", "Wav") leaking
+	// in via callers that bypass the handler-layer format validation.
+	if strings.EqualFold(req.OutputFormat, "wav") {
 		return nil, fmt.Errorf("edge provider supports mp3 only (requested %q)", req.OutputFormat)
 	}
 
@@ -197,7 +219,7 @@ func (p *Provider) ListModels(_ context.Context) ([]domain.Model, error) {
 // the provider unhealthy even when synthesis would have worked.
 func (p *Provider) IsAvailable(ctx context.Context) bool {
 	p.voiceCache.mu.RLock()
-	fresh := len(p.voiceCache.voices) > 0 && time.Since(p.voiceCache.fetchedAt) < availabilityFreshWindow
+	fresh := len(p.voiceCache.voices) > 0 && timeNow().Sub(p.voiceCache.fetchedAt) < availabilityFreshWindow
 	p.voiceCache.mu.RUnlock()
 	if fresh {
 		return true
