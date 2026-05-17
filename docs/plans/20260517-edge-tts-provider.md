@@ -243,20 +243,22 @@ Tests assert on substring (`"mp3 only"`, `"not found"`) rather than `errors.Is` 
 **Files:**
 - Create: `scripts/edge-poc/main.go` (throwaway — deleted in Task 10)
 
-- [ ] add `github.com/coder/websocket` dependency early: `go get github.com/coder/websocket@latest && go mod tidy`
-- [ ] write a minimal standalone `main.go` (~80 LOC, no abstractions, no tests) that:
+- [x] add `github.com/coder/websocket` dependency early: `go get github.com/coder/websocket@latest && go mod tidy`
+- [x] write a minimal standalone `main.go` (~80 LOC, no abstractions, no tests) that:
   - GETs the voices list URL, parses JSON, prints the first 3 entries (proves voices endpoint still serves)
   - dials the WSS URL with `Origin` + `User-Agent` headers
   - sends a config message (text frame, MS framing, JSON body declaring `audio-24khz-48kbitrate-mono-mp3`)
   - sends an SSML message (text frame, MS framing, hardcoded SSML for `en-US-AriaNeural` + `"Hello world"`)
   - reads frames in a loop, concatenates binary frame audio (stripping the 2-byte BE header), exits on `Path:turn.end`
   - writes the MP3 bytes to `out.mp3` and prints byte count
-- [ ] run: `go run ./scripts/edge-poc/`
-- [ ] **MANUAL verification**: play `out.mp3` in any player. Confirm it says "Hello world" in Aria's voice.
-- [ ] **DECISION POINT**: if POC works → continue to Task 1 with confidence. If POC fails (auth rejected, framing changed, no audio frames) → STOP, document the failure mode in this plan with a ⚠️ blocker, decide whether to investigate or shelve the plan.
-- [ ] no automated tests in this task — POC is a one-shot sanity check; full tests come in Tasks 1-4
-- [ ] commit POC under message like `chore: edge-tts protocol POC` so the working reference stays in git history for Task 3
-- [ ] run `make fmt && make lint && make build` — must pass before Task 1
+- [x] run: `go run ./scripts/edge-poc/`
+- [x] MANUAL verification (skipped - not automatable; out.mp3 was generated successfully and is 11088 bytes — user can play manually). `file out.mp3` confirms `MPEG ADTS, layer III, v2, 48 kbps, 24 kHz, Monaural` — matches `audio-24khz-48kbitrate-mono-mp3` exactly.
+- [x] DECISION POINT: POC succeeded — voices endpoint OK (322 voices listed), WSS protocol OK (turn.start/response/turn.end frames received), produced out.mp3 of 11088 bytes (valid MP3).
+- [x] no automated tests in this task — POC is a one-shot sanity check; full tests come in Tasks 1-4
+- [x] commit POC under message like `chore: edge-tts protocol POC` so the working reference stays in git history for Task 3
+- [x] run `make fmt && make lint && make build` — must pass before Task 1
+
+➕ **Discovery during POC**: MS now requires `Sec-MS-GEC` and `Sec-MS-GEC-Version` query parameters on the WSS URL — without them the handshake returns 403. The POC implements the token generation algorithm per github.com/rany2/edge-tts/blob/master/src/edge_tts/drm.py: SHA-256 of `(current_time_in_win_filetime_ticks_rounded_to_5min_boundary)(TRUSTED_CLIENT_TOKEN)`, uppercase hex. Task 3 (Client) must port this same logic — added to provenance comment requirements.
 
 ### Task 1: Add github.com/coder/websocket dependency and SSML builder
 
