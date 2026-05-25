@@ -1,5 +1,3 @@
-// Package edge implements the Microsoft Edge Read Aloud TTS provider.
-//
 // This file provides the voice catalog cache. Edge TTS exposes ~400 voices
 // across 70+ locales via a publicly reachable HTTPS endpoint. The catalog is
 // fetched lazily on the first call to List, cached in memory under
@@ -7,9 +5,10 @@
 //
 // Concurrent first-call fetchers are coalesced via singleflight so the
 // upstream is hit exactly once per cold-cache window. When a refresh fails
-// but a previously cached list exists, the stale list is served (with a
-// warning log) — this keeps the provider usable through transient upstream
-// flakiness. Only an empty cache + fetch failure surfaces as an error.
+// but a previously cached list exists, the stale list is served — this keeps
+// the provider usable through transient upstream flakiness. Only an empty
+// cache + fetch failure surfaces as an error.
+
 package edge
 
 import (
@@ -21,23 +20,16 @@ import (
 	"sync"
 	"time"
 
-	"go.uber.org/zap"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/pako-tts/server/internal/domain"
 )
 
 const (
-	// trustedClientToken is the static auth token MS embeds in the Edge browser
-	// binary. Reverse-engineered from the production Edge build; subject to
-	// rotation by Microsoft at any time. Mirrored in client.go (Task 3) — kept
-	// inline here to avoid a one-line shared file for v1; refactor to a shared
-	// consts.go if a third callsite appears.
-	trustedClientToken = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
-
 	// voicesURL is the HTTPS GET endpoint that returns the JSON voice catalog.
 	// Unlike the WSS endpoint, this one only requires the trustedclienttoken
-	// query parameter — no Sec-MS-GEC tokens.
+	// query parameter — no Sec-MS-GEC tokens. trustedClientToken is defined in
+	// client.go alongside the security-critical token generator.
 	voicesURL = "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/voices/list?trustedclienttoken=" + trustedClientToken
 
 	// voicesFetchTimeout caps how long a single cold-cache fetch may take.
@@ -69,7 +61,6 @@ type VoiceCache struct {
 	ttl        time.Duration
 	httpClient *http.Client
 	sf         singleflight.Group
-	logger     *zap.Logger
 	// url is the endpoint hit by fetch. Defaults to the production voices URL;
 	// overridable from tests so httptest.NewServer can stand in.
 	url string
@@ -77,19 +68,14 @@ type VoiceCache struct {
 
 // NewVoiceCache constructs a VoiceCache. ttl <= 0 means "cache forever once
 // fetched". A nil httpClient is replaced with a default client with a 10s
-// timeout. A nil logger is replaced with zap.NewNop so callers never need to
-// check for nil before logging.
-func NewVoiceCache(ttl time.Duration, httpClient *http.Client, logger *zap.Logger) *VoiceCache {
+// timeout.
+func NewVoiceCache(ttl time.Duration, httpClient *http.Client) *VoiceCache {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: voicesFetchTimeout}
-	}
-	if logger == nil {
-		logger = zap.NewNop()
 	}
 	return &VoiceCache{
 		ttl:        ttl,
 		httpClient: httpClient,
-		logger:     logger,
 		url:        voicesURL,
 	}
 }
@@ -126,12 +112,9 @@ func (c *VoiceCache) List(ctx context.Context) ([]domain.Voice, error) {
 
 		if fetchErr != nil {
 			if len(c.voices) > 0 {
-				// Serve-stale path: previous fetch succeeded, this refresh failed.
-				c.logger.Warn("edge: voices refresh failed, serving stale cache",
-					zap.Error(fetchErr),
-					zap.Int("cached_count", len(c.voices)),
-					zap.Time("fetched_at", c.fetchedAt),
-				)
+				// Serve-stale path: previous fetch succeeded, this refresh
+				// failed. The served-stale result surfaces via the returned
+				// snapshot itself; no extra logging needed.
 				return c.snapshotLocked(), nil
 			}
 			return nil, fmt.Errorf("edge: fetch voices: %w", fetchErr)
@@ -173,6 +156,17 @@ func (c *VoiceCache) isFresh() bool {
 		return true
 	}
 	return timeNow().Sub(c.fetchedAt) < c.ttl
+}
+
+// IsFreshWithin reports whether the cache is populated and was fetched within
+// the supplied window. Acquires the read lock internally so callers don't have
+// to know about the cache's locking discipline. Used by Provider.IsAvailable
+// to keep the freshness check encapsulated rather than reaching into private
+// fields directly.
+func (c *VoiceCache) IsFreshWithin(d time.Duration) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return len(c.voices) > 0 && !c.fetchedAt.IsZero() && timeNow().Sub(c.fetchedAt) < d
 }
 
 // snapshotLocked returns a copy of the cached voices to avoid handing the
@@ -230,7 +224,7 @@ func (c *VoiceCache) fetch(ctx context.Context) ([]domain.Voice, error) {
 		out = append(out, domain.Voice{
 			VoiceID:  v.ShortName,
 			Name:     name,
-			Provider: "edge",
+			Provider: providerName,
 			Language: v.Locale,
 			Gender:   v.Gender,
 		})

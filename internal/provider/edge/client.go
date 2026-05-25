@@ -1,5 +1,3 @@
-// Package edge implements the Microsoft Edge Read Aloud TTS provider.
-//
 // This file contains the WebSocket client that talks to the reverse-engineered
 // Edge TTS endpoint. The protocol carries two text frames on the way out
 // (config + SSML) and a stream of binary frames on the way back (each frame is
@@ -11,6 +9,7 @@
 // or alter the Sec-MS-GEC algorithm at any time. The constants and helpers
 // here are mirrored from the working POC under scripts/edge-poc/ (preserved in
 // git history).
+
 package edge
 
 import (
@@ -31,9 +30,15 @@ import (
 )
 
 const (
+	// trustedClientToken is the static auth token MS embeds in the Edge browser
+	// binary. Reverse-engineered from the production Edge build; subject to
+	// rotation by Microsoft at any time. Lives here alongside the WSS dial /
+	// Sec-MS-GEC token generator that consume it; voices.go uses it via the
+	// shared package scope.
+	trustedClientToken = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
+
 	// wssURLBase is the base WebSocket URL. ConnectionId, Sec-MS-GEC and
 	// Sec-MS-GEC-Version query parameters are appended per request.
-	// trustedClientToken is defined in voices.go and is shared with this file.
 	wssURLBase = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=" + trustedClientToken
 
 	// originHeader is the Origin header value required by the upstream service.

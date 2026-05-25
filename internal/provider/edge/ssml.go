@@ -1,10 +1,9 @@
-// Package edge implements the Microsoft Edge Read Aloud TTS provider.
-//
 // This file builds the SSML payload sent to the reverse-engineered Edge TTS
 // WebSocket endpoint. Edge accepts standard SSML wrapped in <speak><voice>
 // with a <prosody rate="±N%"> envelope. Only Speed from VoiceSettings is
 // honored — all other fields are silently ignored (matches the dumb
 // pass-through pattern used by the existing providers).
+
 package edge
 
 import (
@@ -17,6 +16,12 @@ const (
 	// Values outside this range are clamped silently.
 	minRatePct = -100
 	maxRatePct = 200
+
+	// defaultPitch is the fixed pitch value emitted in every <prosody> tag.
+	// VoiceSettings does not expose a pitch knob today, so the SSML envelope
+	// always declares the neutral "no shift" value — pulling it into a named
+	// constant keeps the template free of magic strings.
+	defaultPitch = "+0Hz"
 )
 
 // BuildSSML produces the SSML body that gets sent to the Edge TTS WSS endpoint
@@ -33,8 +38,8 @@ func BuildSSML(voiceID, text string, speed *float64) string {
 	lang := localeFromVoice(voiceID)
 	rate := formatRate(speed)
 	return fmt.Sprintf(
-		`<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang=%q><voice name=%q><prosody rate=%q pitch="+0Hz">%s</prosody></voice></speak>`,
-		lang, voiceID, rate, escapeXML(text),
+		`<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang=%q><voice name=%q><prosody rate=%q pitch=%q>%s</prosody></voice></speak>`,
+		lang, voiceID, rate, defaultPitch, escapeXML(text),
 	)
 }
 

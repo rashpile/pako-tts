@@ -21,20 +21,18 @@ import (
 // fakeSynthesizer is a stand-in for *Client. It records the SSML it received
 // and returns the canned MP3 bytes (or an injected error).
 type fakeSynthesizer struct {
-	mu          sync.Mutex
-	mp3         []byte
-	err         error
-	calls       int
-	lastSSML    string
-	lastContext context.Context //nolint:containedctx // test recorder
+	mu       sync.Mutex
+	mp3      []byte
+	err      error
+	calls    int
+	lastSSML string
 }
 
-func (f *fakeSynthesizer) Synthesize(ctx context.Context, ssml string) ([]byte, error) {
+func (f *fakeSynthesizer) Synthesize(_ context.Context, ssml string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
 	f.lastSSML = ssml
-	f.lastContext = ctx
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -60,21 +58,10 @@ func (f *fakeSynthesizer) Calls() int {
 // that don't care about the fetch path skip standing up an httptest server.
 func newPrePopulatedCache(t *testing.T, voices []domain.Voice) *VoiceCache {
 	t.Helper()
-	c := NewVoiceCache(0, nil, nil)
+	c := NewVoiceCache(0, nil)
 	c.voices = voices
 	c.fetchedAt = time.Now()
 	return c
-}
-
-// cachedVoices is the catalog seeded into the pre-populated test cache. Covers
-// three distinct locales so the language-match fallback has something real to
-// match against.
-func cachedVoices() []domain.Voice {
-	return []domain.Voice{
-		{VoiceID: "en-US-AriaNeural", Provider: "edge", Language: "en-US", Gender: "Female"},
-		{VoiceID: "de-DE-KatjaNeural", Provider: "edge", Language: "de-DE", Gender: "Female"},
-		{VoiceID: "ja-JP-NanamiNeural", Provider: "edge", Language: "ja-JP", Gender: "Female"},
-	}
 }
 
 // --- NewProvider / NewProviderFromConfig ---
@@ -314,7 +301,7 @@ func TestProvider_Synthesize_ColdCacheLanguageMatchTriggersList(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cache := NewVoiceCache(0, &http.Client{Timeout: 2 * time.Second}, nil)
+	cache := NewVoiceCache(0, &http.Client{Timeout: 2 * time.Second})
 	cache.url = srv.URL
 
 	cannedMP3 := []byte{0xFF, 0xFB}
@@ -429,7 +416,7 @@ func TestProvider_Synthesize_WrapsCacheLoadErrorWithPrefix(t *testing.T) {
 		http.Error(w, "boom", http.StatusInternalServerError)
 	}))
 	defer srv.Close()
-	cache := NewVoiceCache(0, &http.Client{Timeout: 2 * time.Second}, nil)
+	cache := NewVoiceCache(0, &http.Client{Timeout: 2 * time.Second})
 	cache.url = srv.URL
 
 	fake := &fakeSynthesizer{mp3: []byte{0x00}}
@@ -508,7 +495,7 @@ func TestProvider_IsAvailable_FreshWindowFastPath(t *testing.T) {
 		atomic.AddInt64(&calls, 1)
 	}))
 	defer srv.Close()
-	cache := NewVoiceCache(0, &http.Client{Timeout: 2 * time.Second}, nil)
+	cache := NewVoiceCache(0, &http.Client{Timeout: 2 * time.Second})
 	cache.url = srv.URL
 	// Pre-populate the cache so isFresh() returns true without going to net.
 	cache.voices = cachedVoices()
@@ -536,7 +523,7 @@ func TestProvider_IsAvailable_ColdCacheTriggersProbe(t *testing.T) {
 		})
 	}))
 	defer srv.Close()
-	cache := NewVoiceCache(0, &http.Client{Timeout: 2 * time.Second}, nil)
+	cache := NewVoiceCache(0, &http.Client{Timeout: 2 * time.Second})
 	cache.url = srv.URL
 	// Cache starts empty → fast path fails → probe issued.
 
@@ -556,7 +543,7 @@ func TestProvider_IsAvailable_ColdCacheFailureReportsUnavailable(t *testing.T) {
 		http.Error(w, "down", http.StatusServiceUnavailable)
 	}))
 	defer srv.Close()
-	cache := NewVoiceCache(0, &http.Client{Timeout: 2 * time.Second}, nil)
+	cache := NewVoiceCache(0, &http.Client{Timeout: 2 * time.Second})
 	cache.url = srv.URL
 
 	p := newProviderForTest(&fakeSynthesizer{}, cache, "", 4)

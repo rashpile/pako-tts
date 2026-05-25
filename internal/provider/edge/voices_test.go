@@ -12,37 +12,9 @@ import (
 	"time"
 )
 
-// cannedVoices is the 3-voice catalog returned by the test server's happy-path
-// handler. Exercises the three fields the mapper consumes (ShortName, Locale,
-// Gender) plus FriendlyName fallback behavior.
-func cannedVoices() []edgeVoice {
-	return []edgeVoice{
-		{
-			Name:         "Microsoft Server Speech Text to Speech Voice (en-US, AriaNeural)",
-			ShortName:    "en-US-AriaNeural",
-			Gender:       "Female",
-			Locale:       "en-US",
-			FriendlyName: "Microsoft Aria Online (Natural) - English (United States)",
-		},
-		{
-			Name:         "Microsoft Server Speech Text to Speech Voice (de-DE, KatjaNeural)",
-			ShortName:    "de-DE-KatjaNeural",
-			Gender:       "Female",
-			Locale:       "de-DE",
-			FriendlyName: "", // exercise FriendlyName-empty → falls back to ShortName
-		},
-		{
-			Name:         "Microsoft Server Speech Text to Speech Voice (ja-JP, NanamiNeural)",
-			ShortName:    "ja-JP-NanamiNeural",
-			Gender:       "Female",
-			Locale:       "ja-JP",
-			FriendlyName: "Microsoft Nanami Online (Natural) - Japanese (Japan)",
-		},
-	}
-}
-
 // voicesHandler returns an http.HandlerFunc that emits the canned JSON and
-// increments the supplied counter on every call.
+// increments the supplied counter on every call. The fixture lives in
+// testhelpers_test.go (cannedVoices) so the provider tests can share it.
 func voicesHandler(t *testing.T, calls *int64) http.HandlerFunc {
 	t.Helper()
 	return func(w http.ResponseWriter, _ *http.Request) {
@@ -59,7 +31,7 @@ func voicesHandler(t *testing.T, calls *int64) http.HandlerFunc {
 func newCacheWithServer(t *testing.T, ttl time.Duration, handler http.Handler) (*VoiceCache, *httptest.Server) {
 	t.Helper()
 	srv := httptest.NewServer(handler)
-	c := NewVoiceCache(ttl, &http.Client{Timeout: 5 * time.Second}, nil)
+	c := NewVoiceCache(ttl, &http.Client{Timeout: 5 * time.Second})
 	c.url = srv.URL
 	return c, srv
 }
@@ -77,7 +49,7 @@ func TestVoiceCache_ListSuccess(t *testing.T) {
 		t.Fatalf("List: got %d voices, want %d", got, want)
 	}
 	if got, want := atomic.LoadInt64(&calls), int64(1); got != want {
-		t.Fatalf("upstream calls: got %d, want %d", got, want)
+		t.Errorf("upstream calls: got %d, want %d", got, want)
 	}
 
 	// Verify mapping of the first entry (FriendlyName populated path).
@@ -298,12 +270,9 @@ func TestVoiceCache_JSONMappingSkipsMalformedEntries(t *testing.T) {
 func TestVoiceCache_NilHTTPClientDefaults(t *testing.T) {
 	// Construct with nil client; we don't make a request — just ensure the
 	// constructor doesn't panic and assigns a non-nil default client.
-	c := NewVoiceCache(0, nil, nil)
+	c := NewVoiceCache(0, nil)
 	if c.httpClient == nil {
 		t.Fatal("NewVoiceCache: httpClient was nil, expected a default client")
-	}
-	if c.logger == nil {
-		t.Fatal("NewVoiceCache: logger was nil, expected a default no-op logger")
 	}
 }
 
@@ -338,7 +307,7 @@ func TestVoiceCache_FetchAppliesTimeoutWhenContextHasNoDeadline(t *testing.T) {
 	defer srv.Close()
 
 	tr := &deadlineCapturingTransport{inner: http.DefaultTransport}
-	c := NewVoiceCache(0, &http.Client{Transport: tr, Timeout: 5 * time.Second}, nil)
+	c := NewVoiceCache(0, &http.Client{Transport: tr, Timeout: 5 * time.Second})
 	c.url = srv.URL
 
 	if _, err := c.List(context.Background()); err != nil {
@@ -363,7 +332,7 @@ func TestVoiceCache_FetchKeepsCallerDeadline(t *testing.T) {
 	defer srv.Close()
 
 	tr := &deadlineCapturingTransport{inner: http.DefaultTransport}
-	c := NewVoiceCache(0, &http.Client{Transport: tr, Timeout: 5 * time.Second}, nil)
+	c := NewVoiceCache(0, &http.Client{Transport: tr, Timeout: 5 * time.Second})
 	c.url = srv.URL
 
 	// Caller-supplied deadline. fetch must NOT extend or shorten this.

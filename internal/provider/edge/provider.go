@@ -69,7 +69,7 @@ type Provider struct {
 // fresh VoiceCache. defaultVoice may be empty (resolved at request time).
 // maxConcurrent <= 0 is replaced with defaultMaxConcurrent.
 func NewProvider(defaultVoice string, voicesCacheTTL time.Duration, maxConcurrent int, timeout time.Duration) *Provider {
-	return newProvider(NewClient(), NewVoiceCache(voicesCacheTTL, nil, nil), defaultVoice, maxConcurrent, timeout)
+	return newProvider(NewClient(), NewVoiceCache(voicesCacheTTL, nil), defaultVoice, maxConcurrent, timeout)
 }
 
 // NewProviderFromConfig builds a Provider from the shared ProviderConfig. The
@@ -106,7 +106,8 @@ func newProvider(client synthesizer, voices *VoiceCache, defaultVoice string, ma
 // newProviderForTest constructs a Provider with caller-supplied collaborators.
 // It is package-internal so provider_test.go can inject a fake synthesizer and
 // a pre-populated VoiceCache without going through a real WebSocket / HTTP
-// dial.
+// dial. The timeout is fixed to defaultRequestTimeout — tests that need a
+// custom timeout (e.g. timeout-applies tests) should call newProvider directly.
 func newProviderForTest(client synthesizer, voices *VoiceCache, defaultVoice string, maxConcurrent int) *Provider {
 	return newProvider(client, voices, defaultVoice, maxConcurrent, defaultRequestTimeout)
 }
@@ -218,10 +219,7 @@ func (p *Provider) ListModels(_ context.Context) ([]domain.Model, error) {
 // the upstream is sensitive to handshake volume and a missed dial would mark
 // the provider unhealthy even when synthesis would have worked.
 func (p *Provider) IsAvailable(ctx context.Context) bool {
-	p.voiceCache.mu.RLock()
-	fresh := len(p.voiceCache.voices) > 0 && timeNow().Sub(p.voiceCache.fetchedAt) < availabilityFreshWindow
-	p.voiceCache.mu.RUnlock()
-	if fresh {
+	if p.voiceCache.IsFreshWithin(availabilityFreshWindow) {
 		return true
 	}
 
