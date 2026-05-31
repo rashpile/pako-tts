@@ -85,7 +85,12 @@ func NewRouter(deps *RouterDeps) *chi.Mux {
 	// Browser UI
 	uiHandler := ui.NewHandler()
 	r.Get("/ui", func(w http.ResponseWriter, req *http.Request) {
-		http.Redirect(w, req, "/ui/", http.StatusMovedPermanently)
+		// Relative redirect so the UI works behind a reverse proxy that mounts it
+		// under a context path (e.g. /tts/ui -> /tts/ui/). http.Redirect would
+		// normalize a relative target back to an absolute "/ui/" and drop the
+		// prefix, so set the Location header manually.
+		w.Header().Set("Location", "ui/")
+		w.WriteHeader(http.StatusMovedPermanently)
 	})
 	r.Get("/ui/", uiHandler.ServeHTTP)
 

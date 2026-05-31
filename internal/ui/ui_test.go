@@ -57,7 +57,7 @@ func TestHandler_ServeHTTP(t *testing.T) {
 		"ADVANCED_SCHEMAS",
 		"'ElevenLabsProvider'",
 		"/api/v1/tts",
-		"'/api/v1/providers'",
+		"'../api/v1/providers'",
 		"'/voices'",
 		"'/models'",
 		"language_code",
