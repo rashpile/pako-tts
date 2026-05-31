@@ -16,6 +16,8 @@ services:
       - SYNC_TIMEOUT=30s
       - JOB_RETENTION_HOURS=24
     volumes:
+      # Viper looks for config.yaml in the working dir (/app); :ro = read-only.
+      - ./config.yaml:/app/config.yaml:ro
       - audio_cache:/app/audio_cache
     restart: unless-stopped
     healthcheck:

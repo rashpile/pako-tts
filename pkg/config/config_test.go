@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestLoadProvidersConfig_ReadsModelID(t *testing.T) {
@@ -104,5 +105,57 @@ providers:
 	}
 	if got := cfg.Providers.List[1].DefaultStyle; got != "" {
 		t.Errorf("expected DefaultStyle '' (omitted in yaml), got %q", got)
+	}
+}
+
+func TestLoadProvidersConfig_ReadsEdgeFields(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	yaml := `
+providers:
+  default: "edge"
+  list:
+    - name: "edge"
+      type: "edge"
+      default_voice: "en-US-AriaNeural"
+      voices_cache_ttl: 24h
+    - name: "edge-no-fields"
+      type: "edge"
+`
+	if err := os.WriteFile(cfgPath, []byte(yaml), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatalf("chdir: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chdir(cwd)
+	})
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if len(cfg.Providers.List) != 2 {
+		t.Fatalf("expected 2 providers, got %d", len(cfg.Providers.List))
+	}
+
+	if got := cfg.Providers.List[0].DefaultVoice; got != "en-US-AriaNeural" {
+		t.Errorf("expected DefaultVoice 'en-US-AriaNeural', got %q", got)
+	}
+	if got := cfg.Providers.List[0].VoicesCacheTTL; got != 24*time.Hour {
+		t.Errorf("expected VoicesCacheTTL 24h, got %v", got)
+	}
+	if got := cfg.Providers.List[1].DefaultVoice; got != "" {
+		t.Errorf("expected DefaultVoice '' (omitted in yaml), got %q", got)
+	}
+	if got := cfg.Providers.List[1].VoicesCacheTTL; got != 0 {
+		t.Errorf("expected VoicesCacheTTL 0 (omitted in yaml), got %v", got)
 	}
 }

@@ -3,6 +3,7 @@ package registry
 
 import (
 	"github.com/pako-tts/server/internal/domain"
+	"github.com/pako-tts/server/internal/provider/edge"
 	"github.com/pako-tts/server/internal/provider/elevenlabs"
 	"github.com/pako-tts/server/internal/provider/gemini"
 	"github.com/pako-tts/server/internal/provider/selfhosted"
@@ -21,6 +22,7 @@ func init() {
 	RegisterFactory("elevenlabs", elevenlabsFactory)
 	RegisterFactory("selfhosted", selfhostedFactory)
 	RegisterFactory("gemini", geminiFactory)
+	RegisterFactory("edge", edgeFactory)
 }
 
 // RegisterFactory registers a provider factory for a given type.
@@ -47,4 +49,9 @@ func selfhostedFactory(cfg config.ProviderConfig, isDefault bool) (domain.TTSPro
 // geminiFactory creates a Gemini provider from config.
 func geminiFactory(cfg config.ProviderConfig, isDefault bool) (domain.TTSProvider, error) {
 	return gemini.NewProviderFromConfig(cfg, isDefault)
+}
+
+// edgeFactory creates an Edge TTS provider from config.
+func edgeFactory(cfg config.ProviderConfig, isDefault bool) (domain.TTSProvider, error) {
+	return edge.NewProviderFromConfig(cfg, isDefault)
 }

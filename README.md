@@ -1,6 +1,6 @@
 # Pako TTS
 
-High-performance Text-to-Speech API service supporting multiple providers (ElevenLabs, Gemini Flash TTS, and self-hosted backends).
+High-performance Text-to-Speech API service supporting multiple providers (ElevenLabs, Gemini Flash TTS, Microsoft Edge TTS, and self-hosted backends).
 
 ## Features
 
@@ -81,6 +81,7 @@ Provider-specific docs (parameters, voice settings, examples, known limitations)
 
 - **[ElevenLabs](docs/elevenlabs.md)** — voice settings (stability, similarity_boost, style, use_speaker_boost), output formats, examples
 - **[Gemini](docs/gemini.md)** — 30 prebuilt voices, 72 languages, free-text style instructions, server-side WAV/MP3 transcode from PCM
+- **[Edge](docs/edge.md)** — free, no API key required, MP3-only output (reverse-engineered Microsoft Edge Read Aloud endpoint)
 
 ### Sample Gemini config
 

@@ -18,6 +18,7 @@ internal/
   provider/
     elevenlabs/
     gemini/
+    edge/
     selfhosted/
     registry/  — factory registration and provider lookup
   ui/          — embedded browser UI
@@ -43,7 +44,7 @@ Go 1.23+: Follow standard conventions
 
 - Provider VoiceSettings contract: providers silently ignore fields they don't support (e.g. Gemini ignores stability/speed; ElevenLabs ignores style_instructions). No Capabilities() interface — dumb pass-through pattern (v1).
 - VoiceSettings.StyleInstructions is `string` not `*string`; empty == unset. Deliberate divergence from pointer-typed numeric fields.
-- loadProvidersConfig uses a manual map decoder, NOT mapstructure struct binding. New provider config fields MUST be added to both the struct tag AND the manual getString/getInt call in loadProvidersConfig (pkg/config/config.go). Adding only the struct tag will silently produce zero values from YAML config.
+- loadProvidersConfig uses a manual map decoder, NOT mapstructure struct binding. New provider config fields MUST be added to both the struct tag AND the manual getString/getInt/getDuration call in loadProvidersConfig (pkg/config/config.go). Adding only the struct tag will silently produce zero values from YAML config.
 
 <!-- MANUAL ADDITIONS START -->
 

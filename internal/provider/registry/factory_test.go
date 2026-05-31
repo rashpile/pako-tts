@@ -7,7 +7,7 @@ import (
 )
 
 func TestGetFactory_KnownProviders(t *testing.T) {
-	for _, name := range []string{"elevenlabs", "selfhosted", "gemini"} {
+	for _, name := range []string{"elevenlabs", "selfhosted", "gemini", "edge"} {
 		f, ok := GetFactory(name)
 		if !ok {
 			t.Errorf("GetFactory(%q) returned false", name)
@@ -54,6 +54,26 @@ func TestGeminiFactory_ValidConfig(t *testing.T) {
 	}
 	if p.Name() != "gemini" {
 		t.Errorf("expected provider name 'gemini', got %q", p.Name())
+	}
+}
+
+func TestEdgeFactory_ValidConfig(t *testing.T) {
+	f, ok := GetFactory("edge")
+	if !ok {
+		t.Fatal("edge factory not registered")
+	}
+	p, err := f(config.ProviderConfig{
+		Name: "edge",
+		Type: "edge",
+	}, false)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if p == nil {
+		t.Fatal("expected non-nil provider")
+	}
+	if p.Name() != "edge" {
+		t.Errorf("expected provider name 'edge', got %q", p.Name())
 	}
 }
 

@@ -31,6 +31,15 @@ providers:
     #   max_concurrent: 2
     #   timeout: 60s
 
+    # Microsoft Edge TTS provider (free, no API key; reverse-engineered — may break)
+    # Uncomment to enable. Output is MP3 only (wav requests return an error).
+    # - name: "edge"
+    #   type: "edge"
+    #   default_voice: "en-US-AriaNeural"  # optional; falls back to language match, then "en-US-AriaNeural"
+    #   max_concurrent: 4
+    #   timeout: 30s
+    #   voices_cache_ttl: 24h              # optional; 0 = cache forever
+
 tts:
   default_voice_id: "pNInz6obpgDQGcFmaJgB"
   max_sync_text_length: 5000

@@ -397,7 +397,7 @@
             // before /models resolves (race condition).
             resetLanguages('Loading languages...');
             var token = ++modelLoadToken;
-            fetch('/api/v1/providers/' + encodeURIComponent(name) + '/models')
+            fetch('../api/v1/providers/' + encodeURIComponent(name) + '/models')
                 .then(function (res) {
                     if (!res.ok) throw new Error('HTTP ' + res.status);
                     return res.json();
@@ -434,7 +434,7 @@
         }
 
         function loadProviders() {
-            fetch('/api/v1/providers')
+            fetch('../api/v1/providers')
                 .then(function(res) {
                     if (!res.ok) throw new Error('HTTP ' + res.status);
                     return res.json();
@@ -481,7 +481,7 @@
             hideError();
             resetVoices('Loading voices...');
             var token = ++voiceLoadToken;
-            fetch('/api/v1/providers/' + encodeURIComponent(name) + '/voices')
+            fetch('../api/v1/providers/' + encodeURIComponent(name) + '/voices')
                 .then(function(res) {
                     if (!res.ok) throw new Error('HTTP ' + res.status);
                     return res.json();
@@ -551,7 +551,7 @@
 
             setFormDisabled(true, 'Synthesizing…');
 
-            fetch('/api/v1/tts', {
+            fetch('../api/v1/tts', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body)
